@@ -2,6 +2,20 @@ apiVersion: v1
 entries:
   ldtteam-authentication-server:
   - apiVersion: v2
+    created: "2026-12-25T19:05:56.935450301Z"
+    dependencies:
+    - condition: postgresql.enabled
+      name: postgresql
+      repository: https://charts.bitnami.com/bitnami
+      version: 16.1.2
+    description: A helm chart that installs the LDTTeam auth service
+    digest: 128a9b60183c57df47273abf72e6ef8d5058b60c8d49e5305e14b9e168f496c6
+    name: ldtteam-authentication-server
+    type: application
+    urls:
+    - https://github.com/ldtteam/authentication/releases/download/ldtteam-authentication-server-v0.5.308/ldtteam-authentication-server-v0.5.308.tgz
+    version: v0.5.308
+  - apiVersion: v2
     created: "2026-12-25T18:31:09.791279751Z"
     dependencies:
     - condition: postgresql.enabled
@@ -4087,4 +4101,4 @@ entries:
     urls:
     - https://github.com/ldtteam/authentication/releases/download/ldtteam-authentication-server-v0.5.35/ldtteam-authentication-server-v0.5.35.tgz
     version: v0.5.35
-generated: "2026-12-25T18:31:09.791849208Z"
+generated: "2026-12-25T19:05:56.93636792Z"
