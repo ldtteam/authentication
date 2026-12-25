@@ -60,6 +60,9 @@ public class UserRepository : IUserRepository
     private readonly DatabaseContext _db;
     private readonly IMemoryCache _cache;
     private readonly MemoryCacheEntryOptions _defaultOptions = new() { AbsoluteExpirationRelativeToNow = TimeSpan.FromHours(6) };
+    // Negative lookups stay cached only briefly: a user created moments later (e.g. by a
+    // NewUserCreatedOrUpdated event) must not stay invisible to event handlers for hours.
+    private readonly MemoryCacheEntryOptions _negativeOptions = new() { AbsoluteExpirationRelativeToNow = TimeSpan.FromSeconds(30) };
 
     public UserRepository(DatabaseContext db, IMemoryCache cache)
     {
@@ -73,7 +76,7 @@ public class UserRepository : IUserRepository
         if (_cache.TryGetValue<User?>(key, out var cached)) return cached;
 
         var user = await _db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.UserId == userId, token);
-        _cache.Set(key, user, _defaultOptions);
+        _cache.Set(key, user, user == null ? _negativeOptions : _defaultOptions);
         if (user != null) _cache.Set($"User:Snowflake:{user.Snowflake}", user, _defaultOptions);
         return user;
     }
@@ -84,7 +87,7 @@ public class UserRepository : IUserRepository
         if (_cache.TryGetValue<User?>(key, out var cached)) return cached;
 
         var user = await _db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Snowflake == snowflake, token);
-        _cache.Set(key, user, _defaultOptions);
+        _cache.Set(key, user, user == null ? _negativeOptions : _defaultOptions);
         if (user != null) _cache.Set($"User:Id:{user.UserId}", user, _defaultOptions);
         return user;
     }

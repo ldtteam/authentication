@@ -8,6 +8,7 @@ using LDTTeam.Authentication.Models.App.User;
 using Microsoft.Extensions.Logging;
 using Remora.Discord.API.Objects;
 using Remora.Rest.Core;
+using Wolverine;
 using User = LDTTeam.Authentication.DiscordBot.Model.Data.User;
 
 namespace LDTTeam.Authentication.DiscordBot.Handlers;
@@ -17,8 +18,15 @@ public partial class UserHandler(
     IAssignedRewardRepository assignedRewardRepository,
     DiscordRoleAssignmentService roleAssignmentService,
     DiscordEventLoggingService eventLoggingService,
+    IMessageBus bus,
     ILogger<UserHandler> logger)
 {
+    /// <summary>How often a login link is republished while the user row is still missing.</summary>
+    private const int MaxLinkConnectionRetries = 5;
+
+    /// <summary>Spacing between link retries; must exceed the user cache's negative-lookup TTL.</summary>
+    private static readonly TimeSpan LinkConnectionRetryDelay = TimeSpan.FromSeconds(30);
+
     public async Task Handle(NewUserCreatedOrUpdated message)
     {
         var user = await userRepository.GetByIdAsync(message.Id);
@@ -84,6 +92,15 @@ public partial class UserHandler(
         var user = await userRepository.GetByIdAsync(message.UserId);
         if (user == null)
         {
+            // The user row is created by NewUserCreatedOrUpdated, which may still be in
+            // flight or behind this consumer; republish shortly instead of dropping the link.
+            if (message.Attempt < MaxLinkConnectionRetries)
+            {
+                LogReceivedExternalloginconnectedtouserForNonExistentUserIdUseridRetrying(logger,
+                    message.UserId, message.Attempt + 1);
+                await bus.ScheduleAsync(message with { Attempt = message.Attempt + 1 }, LinkConnectionRetryDelay);
+                return;
+            }
             LogReceivedExternalloginconnectedtouserForNonExistentUserIdUserid(logger, message.UserId);
             await eventLoggingService.LogEvent(new Embed()
             {
@@ -489,6 +506,8 @@ public partial class UserHandler(
         LogUnassignedRewardRewardOfTypeTypeToUserIdUserid(logger, message.Reward, message.RewardType, message.UserId);
     }
 
+    [LoggerMessage(LogLevel.Warning, "Received ExternalLoginConnectedToUser for non-existent user ID {userId}, republishing as attempt {attempt}")]
+    static partial void LogReceivedExternalloginconnectedtouserForNonExistentUserIdUseridRetrying(ILogger<UserHandler> logger, Guid userId, int attempt);
     [LoggerMessage(LogLevel.Error, "Received ExternalLoginConnectedToUser for non-existent user ID {userId}")]
     static partial void LogReceivedExternalloginconnectedtouserForNonExistentUserIdUserid(ILogger<UserHandler> logger,
         Guid userId);

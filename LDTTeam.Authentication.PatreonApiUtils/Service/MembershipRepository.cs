@@ -60,19 +60,55 @@ public class MembershipRepository : IMembershipRepository
 
     public async Task<Membership> CreateOrUpdateAsync(Membership membership, CancellationToken token = default)
     {
-        var existing = await _db.Memberships.AnyAsync(m => m.MembershipId == membership.MembershipId, token);
-        if (!existing)
+        var existing = await _db.Memberships
+            .FirstOrDefaultAsync(m => m.MembershipId == membership.MembershipId, token);
+
+        if (existing == null)
         {
+            // Add traverses the graph and fixups the tier FKs from the root key.
             _db.Memberships.Add(membership);
+            await _db.SaveChangesAsync(token);
+            // Update cache
+            _cache.Set($"membership:id:{membership.MembershipId}", membership, CacheDuration);
+            return membership;
         }
-        else
+
+        existing.LifetimeCents = membership.LifetimeCents;
+        existing.IsGifted = membership.IsGifted;
+        existing.LastChargeDate = membership.LastChargeDate;
+        existing.LastChargeSuccessful = membership.LastChargeSuccessful;
+
+        // TierMembership rows have a composite key and no updatable columns, so re-attaching
+        // the (untracked, default-keyed) tier instances would re-INSERT rows that already
+        // exist and violate PK_TierMemberships. Reconcile by set difference instead:
+        // unchanged tiers stay untouched, removed ones are deleted, added ones inserted.
+        var desiredTiers = membership.Tiers.Select(t => t.Tier).ToList();
+        var storedTiers = await _db.TierMemberships
+            .Where(tm => tm.MembershipId == membership.MembershipId)
+            .Select(tm => tm.Tier)
+            .ToListAsync(token);
+
+        var removedTiers = storedTiers.Except(desiredTiers).ToList();
+        if (removedTiers.Count > 0)
         {
-            _db.Memberships.Update(membership);
+            await _db.TierMemberships
+                .Where(tm => tm.MembershipId == membership.MembershipId && removedTiers.Contains(tm.Tier))
+                .ExecuteDeleteAsync(token);
         }
+
+        foreach (var tier in desiredTiers.Except(storedTiers))
+        {
+            _db.TierMemberships.Add(new TierMembership
+            {
+                MembershipId = membership.MembershipId,
+                Tier = tier
+            });
+        }
+
         await _db.SaveChangesAsync(token);
         // Update cache
-        _cache.Set($"membership:id:{membership.MembershipId}", membership, CacheDuration);
-        return membership;
+        _cache.Set($"membership:id:{membership.MembershipId}", existing, CacheDuration);
+        return existing;
     }
 
     public async Task DeleteAsync(Guid membershipId, CancellationToken token = default)
