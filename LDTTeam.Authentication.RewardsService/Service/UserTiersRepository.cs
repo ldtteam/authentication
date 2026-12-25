@@ -31,6 +31,15 @@ public interface IUserTiersRepository
     public Task<List<string>> GetUserTiersAsync(Guid userId);
 
     /// <summary>
+    /// Asynchronously retrieves the list of tiers associated with the user with the given userId,
+    /// filtered by account provider.
+    /// </summary>
+    /// <param name="userId">The user's GUID identifier.</param>
+    /// <param name="accountProvider">The account provider to filter by.</param>
+    /// <returns>The list of tier names for that provider.</returns>
+    public Task<List<string>> GetUserTiersAsync(Guid userId, AccountProvider accountProvider);
+
+    /// <summary>
     /// Asynchronously retrieves all user IDs that have any tiers assigned.
     /// </summary>
     /// <returns>The list of all user ids</returns>
@@ -49,6 +58,15 @@ public class UserTiersRepository(DatabaseContext dbContext, IMemoryCache cache) 
     {
         return await dbContext.TierAssignments
             .Where(x => x.UserId == userId)
+            .Select(x => x.Tier)
+            .Distinct()
+            .ToListAsync();
+    }
+
+    public async Task<List<string>> GetUserTiersAsync(Guid userId, AccountProvider provider)
+    {
+        return await dbContext.TierAssignments
+            .Where(x => x.UserId == userId && x.Provider == provider)
             .Select(x => x.Tier)
             .Distinct()
             .ToListAsync();

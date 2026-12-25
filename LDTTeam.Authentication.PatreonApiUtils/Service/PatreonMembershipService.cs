@@ -1,6 +1,7 @@
 using ImTools;
 using LDTTeam.Authentication.PatreonApiUtils.Config;
 using LDTTeam.Authentication.PatreonApiUtils.Messages;
+using LDTTeam.Authentication.Messages.User;
 using LDTTeam.Authentication.PatreonApiUtils.Model.App;
 using LDTTeam.Authentication.PatreonApiUtils.Model.Data;
 using Microsoft.Extensions.Options;
@@ -75,6 +76,8 @@ public class PatreonMembershipService(
         }
         
         await bus.PublishAsync(new MembershipDataUpdated(membership.MembershipId));
+        if (membership.LastChargeSuccessful)
+            await bus.PublishAsync(new MembershipStateSnapshot(user.UserId, membership.Tiers.Select(t => t.Tier).ToList(), membership.LifetimeCents));
     }
     
     private async Task<(Membership Membership, User User)?> CreateOrUpdateMembership(Guid membershipId, PatreonContribution patreonInformation,
@@ -180,6 +183,8 @@ public class PatreonMembershipService(
             }
             
             await bus.PublishAsync(new MembershipDataUpdated(membership.MembershipId));
+            if (membership.LastChargeSuccessful)
+                await bus.PublishAsync(new MembershipStateSnapshot(user.UserId, membership.Tiers.Select(t => t.Tier).ToList(), membership.LifetimeCents));
         }
     }
 
