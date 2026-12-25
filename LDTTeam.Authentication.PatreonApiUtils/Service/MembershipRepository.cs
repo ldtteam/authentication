@@ -37,12 +37,14 @@ public class MembershipRepository : IMembershipRepository
 {
     private readonly DatabaseContext _db;
     private readonly IMemoryCache _cache;
+    private readonly ILogger<MembershipRepository> _logger;
     private static readonly TimeSpan CacheDuration = TimeSpan.FromMinutes(10);
 
-    public MembershipRepository(DatabaseContext db, IMemoryCache cache)
+    public MembershipRepository(DatabaseContext db, IMemoryCache cache, ILogger<MembershipRepository> logger)
     {
         _db = db;
         _cache = cache;
+        _logger = logger;
     }
 
     public async Task<Membership?> GetByIdAsync(Guid membershipId, CancellationToken token = default)
@@ -50,7 +52,10 @@ public class MembershipRepository : IMembershipRepository
         var cacheKey = $"membership:id:{membershipId}";
         if (_cache.TryGetValue<Membership>(cacheKey, out var membership))
             return membership;
+        // Untracked: cached instances are handed to callers that mutate them across scopes,
+        // so they must never stay tracked by a (disposed) scope context.
         membership = await _db.Memberships
+            .AsNoTracking()
             .Include(m => m.Tiers)
             .FirstOrDefaultAsync(m => m.MembershipId == membershipId, token);
         if (membership != null)
@@ -60,6 +65,11 @@ public class MembershipRepository : IMembershipRepository
 
     public async Task<Membership> CreateOrUpdateAsync(Membership membership, CancellationToken token = default)
     {
+        // A concurrent membership-removal handler can delete the row between load and
+        // SaveChanges, which surfaces as DbUpdateConcurrencyException (UPDATE affected 0 rows).
+        // Reset the tracker and re-apply from fresh data instead of letting it escape.
+        for (var attempt = 1; ; attempt++)
+        {
         var existing = await _db.Memberships
             .FirstOrDefaultAsync(m => m.MembershipId == membership.MembershipId, token);
 
@@ -105,10 +115,23 @@ public class MembershipRepository : IMembershipRepository
             });
         }
 
-        await _db.SaveChangesAsync(token);
+        try
+        {
+            await _db.SaveChangesAsync(token);
+        }
+        catch (DbUpdateConcurrencyException) when (attempt < 3)
+        {
+            _logger.LogWarning(
+                "Concurrency conflict while updating membership {MembershipId} (attempt {Attempt}), retrying with fresh data",
+                membership.MembershipId, attempt);
+            _db.ChangeTracker.Clear();
+            continue;
+        }
+
         // Update cache
         _cache.Set($"membership:id:{membership.MembershipId}", existing, CacheDuration);
         return existing;
+        }
     }
 
     public async Task DeleteAsync(Guid membershipId, CancellationToken token = default)
