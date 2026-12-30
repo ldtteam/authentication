@@ -8,6 +8,9 @@ metadata:
     app.kubernetes.io/instance: {{ .Release.Name }}
 spec:
   kafka:
+    {{- with .Values.kafka.version }}
+    version: {{ . }}
+    {{- end }}
     replicas: {{ .Values.kafka.replicas }}
     listeners:
       {{- range .Values.kafka.listeners }}
