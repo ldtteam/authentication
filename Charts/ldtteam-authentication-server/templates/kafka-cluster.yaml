@@ -11,19 +11,14 @@ spec:
     {{- with .Values.kafka.version }}
     version: {{ . }}
     {{- end }}
-    replicas: {{ .Values.kafka.replicas }}
+    # Strimzi 1.4.0: replicas and storage are owned by the KafkaNodePool below;
+    # the v1 CRD schema rejects spec.kafka.replicas / spec.kafka.storage.
     listeners:
       {{- range .Values.kafka.listeners }}
       - name: {{ .name }}
         port: {{ .port }}
         type: {{ .type }}
         tls: {{ .tls }}
-      {{- end }}
-    storage:
-      type: {{ .Values.kafka.storage.type }}
-      size: {{ .Values.kafka.storage.size }}
-      {{- if .Values.kafka.storage.class }}
-      class: {{ .Values.kafka.storage.class }}
       {{- end }}
     config:
       {{- toYaml .Values.kafka.config | nindent 6 }}
@@ -39,8 +34,8 @@ metadata:
     strimzi.io/cluster: {{ .Values.kafka.name }}
     com.ldtteam.minecolonies/cluster: {{ .Values.kafka.name }}
 spec:
-  clusterRef:
-    name: {{ .Values.kafka.name }}
+  # Strimzi 1.4.0: the pool attaches to the Kafka cluster via the
+  # strimzi.io/cluster label above (spec.clusterRef was removed from the v1 CRD).
   replicas: {{ .Values.kafka.replicas }}
   roles:
     - broker
